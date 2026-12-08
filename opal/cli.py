@@ -1,7 +1,7 @@
 """The ``opal`` command: connect a robot or a dataset to Brewric.
 
     export BREWRIC_URL=https://app.brewric.com
-    export BREWRIC_TOKEN=brw_...            # a pipeline's ingest token (Pipelines > New pipeline)
+    export BREWRIC_TOKEN=brw_...            # a pipeline's ingest token (Pipelines > Create pipeline)
 
     opal check                              # the URL and token work
     opal import-lerobot DATASET             # a LeRobot dataset folder or Hugging Face id
@@ -25,7 +25,7 @@ from .client import BrewricError, Client
 def _client(a: argparse.Namespace) -> Client:
     c = Client(a.url, token=a.token)
     if not c.token and not getattr(a, "out", None):
-        sys.exit("opal: no token: export BREWRIC_TOKEN=brw_... (Pipelines > New pipeline in Brewric shows one)")
+        sys.exit("opal: no token: export BREWRIC_TOKEN=brw_... (Pipelines > Create pipeline in Brewric shows one)")
     return c
 
 

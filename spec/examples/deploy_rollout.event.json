@@ -1,0 +1,14 @@
+{
+  "resource": {"robot.id": "fleet-manager", "robot.type": "system", "site.id": "site-07"},
+  "name": "deploy.rollout",
+  "t_ns": 1793439605801000000,
+  "severity": "info",
+  "message": "Canary rollout of grasp-policy@12.4 to pick cell A (12 arms)",
+  "attributes": {
+    "model.version": "grasp-policy@12.4",
+    "previous.version": "grasp-policy@12.3",
+    "robots": "12",
+    "strategy": "canary",
+    "target": "pick-wall-A"
+  }
+}

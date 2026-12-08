@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://brewric.com/opal/0.1/opal.resource.schema.json",
+  "title": "opal.Resource",
+  "description": "Identity of a machine (OPAL v0.1). In MCAP: a Metadata record named opal.resource. In OTLP: Resource attributes.",
+  "type": "object",
+  "required": ["robot.id", "robot.type"],
+  "properties": {
+    "robot.id": {"type": "string"},
+    "robot.type": {"enum": ["industrial_arm", "amr", "drone", "humanoid", "mobile_manipulator", "delivery_robot", "vehicle", "system"]},
+    "robot.fleet": {"type": "string"},
+    "site.id": {"type": "string"},
+    "robot.model": {"type": "string"},
+    "firmware": {"type": "string"},
+    "model.version": {"type": "string", "pattern": "^[^@]+@[^@]+$"},
+    "recording.uri": {"type": "string"},
+    "opal.version": {"type": "string"}
+  },
+  "additionalProperties": {"type": "string"}
+}

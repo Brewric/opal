@@ -1,0 +1,155 @@
+[
+  {
+    "resource": {
+      "robot.id": "fleet-os",
+      "robot.type": "system",
+      "site.id": "site-07"
+    },
+    "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+    "span_id": "00f067aa0ba902b7",
+    "parent_span_id": null,
+    "name": "mission.tote_pick",
+    "start_ns": 1793444000000000000,
+    "end_ns": 1793444212400000000,
+    "status": "ok",
+    "attributes": {
+      "mission.id": "MSN-104233",
+      "mission.type": "tote_pick",
+      "mission.robots": 3,
+      "zone": "aisle-14",
+      "station": "gtp-02",
+      "sku.class": "polybag",
+      "item.count": 2
+    }
+  },
+  {
+    "resource": {
+      "robot.id": "amr-0183",
+      "robot.type": "amr",
+      "site.id": "site-07"
+    },
+    "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+    "span_id": "a1b2c3d4e5f60718",
+    "parent_span_id": "00f067aa0ba902b7",
+    "name": "task.fetch_tote",
+    "start_ns": 1793444001200000000,
+    "end_ns": 1793444096300000000,
+    "status": "ok",
+    "attributes": {
+      "mission.id": "MSN-104233",
+      "mission.type": "tote_pick",
+      "mission.step": "fetch",
+      "mission.step_index": 1,
+      "zone": "aisle-14",
+      "payload_kg": 14.2,
+      "route.length_m": 118.6,
+      "intervention": "remote.operator"
+    },
+    "recording": {
+      "uri": "s3://fleet/site-07/run-20031.mcap",
+      "t": 612.4
+    }
+  },
+  {
+    "resource": {
+      "robot.id": "hum-0302",
+      "robot.type": "humanoid",
+      "site.id": "site-07"
+    },
+    "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+    "span_id": "5e6f708192a3b4c5",
+    "parent_span_id": "00f067aa0ba902b7",
+    "name": "task.pick",
+    "start_ns": 1793444099100000000,
+    "end_ns": 1793444131800000000,
+    "status": "ok",
+    "attributes": {
+      "mission.id": "MSN-104233",
+      "mission.type": "tote_pick",
+      "mission.step": "pick",
+      "mission.step_index": 2,
+      "handoff.from_robot": "amr-0183",
+      "handoff.from_step": "fetch",
+      "handoff.object": "tote",
+      "model.version": "grasp-policy@12.3",
+      "sku.class": "polybag",
+      "item.count": 2,
+      "balance.margin_min_m": 0.071,
+      "station": "gtp-02"
+    },
+    "links": [
+      {
+        "span_id": "a1b2c3d4e5f60718",
+        "attributes": {
+          "opal.link.type": "handoff"
+        }
+      }
+    ],
+    "recording": {
+      "uri": "s3://fleet/site-07/run-20104.mcap",
+      "t": 647.9
+    }
+  },
+  {
+    "resource": {
+      "robot.id": "amr-0190",
+      "robot.type": "amr",
+      "site.id": "site-07"
+    },
+    "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+    "span_id": "9c8b7a6f5e4d3c2b",
+    "parent_span_id": "00f067aa0ba902b7",
+    "name": "task.deliver_tote",
+    "start_ns": 1793444112000000000,
+    "end_ns": 1793444212000000000,
+    "status": "ok",
+    "attributes": {
+      "mission.id": "MSN-104233",
+      "mission.type": "tote_pick",
+      "mission.step": "deliver",
+      "mission.step_index": 3,
+      "handoff.from_robot": "hum-0302",
+      "handoff.from_step": "pick",
+      "handoff.object": "tote",
+      "zone": "outbound",
+      "payload_kg": 12.9
+    },
+    "links": [
+      {
+        "span_id": "5e6f708192a3b4c5",
+        "attributes": {
+          "opal.link.type": "handoff"
+        }
+      }
+    ],
+    "recording": {
+      "uri": "s3://fleet/site-07/run-20038.mcap",
+      "t": 731.0
+    }
+  },
+  {
+    "resource": {
+      "robot.id": "amr-0190",
+      "robot.type": "amr",
+      "site.id": "site-07"
+    },
+    "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
+    "span_id": "1f2e3d4c5b6a7980",
+    "parent_span_id": "9c8b7a6f5e4d3c2b",
+    "name": "handoff.wait",
+    "start_ns": 1793444124500000000,
+    "end_ns": 1793444132600000000,
+    "status": "ok",
+    "attributes": {
+      "mission.id": "MSN-104233",
+      "mission.type": "tote_pick",
+      "handoff.from_robot": "hum-0302",
+      "handoff.from_step": "pick",
+      "handoff.object": "tote"
+    },
+    "recording": {
+      "uri": "s3://fleet/site-07/run-20038.mcap",
+      "t": 651.6
+    }
+  }
+]

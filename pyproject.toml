@@ -1,0 +1,29 @@
+[project]
+name = "opal-telemetry"
+version = "0.2.0"
+description = "OPAL (Open Physical-AI Layer) SDK: stream robot telemetry, upload recordings and LeRobot datasets to Brewric"
+readme = "README.md"
+requires-python = ">=3.9"
+license = {text = "Apache-2.0"}
+dependencies = ["mcap>=1.2", "zstandard>=0.21"]
+
+[project.optional-dependencies]
+lerobot = ["pyarrow>=12", "av>=11", "pillow>=9", "huggingface_hub>=0.20"]
+images = ["pillow>=9"]
+
+[project.scripts]
+opal = "opal.cli:main"
+
+[project.urls]
+Homepage = "https://brewric.com"
+Source = "https://github.com/Brewric/opal"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["opal"]
+
+[tool.setuptools.package-data]
+opal = ["schemas/*.json"]

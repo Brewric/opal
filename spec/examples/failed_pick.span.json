@@ -1,0 +1,23 @@
+{
+  "trace_id": "049ffa08693cf08d140621b90e908238",
+  "span_id": "133b344378925069",
+  "parent_span_id": null,
+  "name": "task.pick",
+  "start_ns": 1793444001130000000,
+  "end_ns": 1793444005380000000,
+  "status": "failed",
+  "attributes": {
+    "model.version": "grasp-policy@12.4",
+    "sku.class": "polybag",
+    "sku.id": "SKU-48213",
+    "item.weight_kg": 0.42,
+    "gripper.type": "parallel_jaw",
+    "grasp.force_peak_n": 17.6,
+    "grasp.closing_speed_mm_s": 118.3,
+    "station": "station-A07",
+    "cell": "pick-wall-A",
+    "failure.class": "grasp.slip",
+    "intervention": "remote.operator"
+  },
+  "recording": {"uri": "s3://fleet/site-07/run-8841.mcap", "t": 1421.38}
+}

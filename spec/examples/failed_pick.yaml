@@ -1,0 +1,13 @@
+# OPAL v0.1: a failed pick, as shown on brewric.com
+resource:
+  robot.id: arm-0207
+  robot.fleet: site-07
+  model.version: grasp-policy@12.4
+span:
+  name: task.pick
+  status: failed
+  failure.class: grasp.slip
+  intervention: remote.operator
+recording:
+  uri: s3://fleet/site-07/run-8841.mcap
+  t: 1421.38

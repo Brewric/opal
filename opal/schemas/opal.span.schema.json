@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://brewric.com/opal/0.1/opal.span.schema.json",
+  "title": "opal.Span",
+  "description": "One finished task or step of a machine (OPAL v0.1). Published on the MCAP channel /opal/spans with message_encoding=json.",
+  "type": "object",
+  "required": ["trace_id", "span_id", "name", "start_ns", "end_ns", "status"],
+  "properties": {
+    "trace_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+    "span_id": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+    "parent_span_id": {"type": ["string", "null"], "pattern": "^[0-9a-f]{16}$"},
+    "name": {"type": "string", "examples": ["task.pick", "perception.infer", "grasp.exec"]},
+    "start_ns": {"type": "integer", "description": "Unix epoch nanoseconds"},
+    "end_ns": {"type": "integer", "description": "Unix epoch nanoseconds"},
+    "status": {"enum": ["ok", "failed"]},
+    "attributes": {
+      "type": "object",
+      "description": "OPAL span attributes (see attributes.yaml). failure.class is required when status is failed.",
+      "additionalProperties": {"type": ["string", "number", "boolean"]}
+    },
+    "recording": {
+      "type": "object",
+      "properties": {
+        "uri": {"type": "string"},
+        "t": {"type": "number", "description": "seconds from recording start to span end"}
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"status": {"const": "failed"}}},
+      "then": {"properties": {"attributes": {"required": ["failure.class"]}}, "required": ["attributes"]}
+    }
+  ]
+}

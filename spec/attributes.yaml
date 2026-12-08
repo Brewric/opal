@@ -1,0 +1,100 @@
+# OPAL v0.1 attribute registry (machine-readable)
+version: "0.1"
+groups:
+  - id: resource
+    brief: Identity of a machine. Written once per recording / OTLP resource.
+    attributes:
+      - {name: robot.id, type: string, requirement: required, brief: Unique stable machine id, examples: [arm-0207, amr-0114, uav-0031]}
+      - {name: robot.type, type: enum, requirement: required, values: [industrial_arm, amr, drone, humanoid, mobile_manipulator, delivery_robot, vehicle, system], brief: "Machine class; system for a source that is not a machine (fleet OS, WMS, PLC gateway)"}
+      - {name: robot.fleet, type: string, requirement: recommended, brief: Fleet or site grouping, examples: [site-07]}
+      - {name: site.id, type: string, requirement: recommended, brief: Physical site, examples: [site-07]}
+      - {name: robot.model, type: string, requirement: recommended, brief: Hardware model, examples: [xr7, tr-500]}
+      - {name: firmware, type: string, requirement: recommended, brief: Controller or autopilot firmware, examples: [ctrl-4.2.1, px4-1.15.2]}
+      - {name: model.version, type: string, requirement: recommended, brief: "Deployed AI model or policy (name@version)", examples: [grasp-policy@12.4]}
+      - {name: recording.uri, type: string, requirement: recommended, brief: Location of the session recording, examples: ["s3://fleet/site-07/run-8841.mcap"]}
+      - {name: opal.version, type: string, requirement: recommended, brief: Version of the conventions, examples: ["0.1"]}
+  - id: span
+    brief: One execution of a task or step.
+    attributes:
+      - {name: failure.class, type: string, requirement: conditionally_required, condition: status is failed, brief: "Stable dotted taxonomy <subsystem>.<mode>", examples: [grasp.slip, nav.localization_lost, battery.sag]}
+      - {name: failure.detail, type: string, requirement: optional, brief: Human readable detail}
+      - {name: intervention, type: enum, requirement: optional, values: [remote.operator, onsite.operator, auto.retry, none], brief: Who recovered the task}
+      - {name: model.version, type: string, requirement: recommended, brief: Policy or model that executed this span}
+      - {name: zone, type: string, requirement: recommended, brief: Location within the site, examples: [aisle-14, pick-wall-A]}
+      - {name: sku.class, type: string, requirement: optional, brief: Class of item handled, examples: [box, polybag, tote_item, blister]}
+      - {name: recording.uri, type: string, requirement: recommended, brief: Recording containing this span}
+      - {name: recording.t, type: double, unit: s, requirement: recommended, brief: Seconds from recording start to span end, examples: [1421.38]}
+  - id: manipulation
+    attributes:
+      - {name: grasp.force_peak_n, type: double, unit: N, brief: Peak gripper force during the grasp}
+      - {name: grasp.closing_speed_mm_s, type: double, unit: mm/s, brief: Gripper closing speed}
+      - {name: gripper.type, type: string, brief: Gripper hardware class, examples: [parallel_jaw, suction]}
+      - {name: item.weight_kg, type: double, unit: kg, brief: Estimated item weight}
+      - {name: station, type: string, brief: Work station id}
+  - id: navigation
+    attributes:
+      - {name: localization.confidence_min, type: double, brief: Minimum localization confidence during the task (0-1)}
+      - {name: map.version, type: string, brief: Map version in use}
+      - {name: route.length_m, type: double, unit: m, brief: Planned route length}
+      - {name: lidar.firmware, type: string, brief: Lidar firmware}
+  - id: aerial
+    attributes:
+      - {name: battery.lot, type: string, brief: Battery manufacturing lot, examples: [B7]}
+      - {name: battery.voltage_min, type: double, unit: V, brief: Minimum pack voltage under load}
+  - id: events
+    attributes:
+      - {name: operator, type: string, brief: Remote or on-site operator id}
+      - {name: reason, type: string, brief: failure.class that triggered the intervention}
+      - {name: duration_s, type: double, unit: s, brief: Intervention duration}
+      - {name: previous.version, type: string, brief: Version replaced by a deploy}
+      - {name: robots, type: string, brief: Number of robots targeted by a change}
+      - {name: strategy, type: enum, values: [canary, full, staged], brief: Rollout strategy}
+      - {name: target, type: string, brief: Cohort targeted by a change, examples: [pick-wall-A]}
+  - id: mission
+    brief: "One task across several robots: one trace (README 2.5). The orchestrator records the mission span, each robot its step."
+    attributes:
+      - {name: mission.id, type: string, requirement: required, brief: "The mission; required on the mission span, recommended on step and handoff.wait spans (from W3C baggage)", examples: [MSN-104233]}
+      - {name: mission.type, type: string, requirement: recommended, brief: Kind of mission, examples: [tote_pick]}
+      - {name: mission.step, type: string, requirement: conditionally_required, condition: the span is a step of a mission, brief: "The step's role in the mission", examples: [fetch, pick, deliver]}
+      - {name: mission.step_index, type: int, requirement: recommended, brief: 1-based order of the step}
+      - {name: mission.robots, type: int, brief: Robots the mission was assigned to (mission span)}
+      - {name: mission.failed_step, type: string, requirement: conditionally_required, condition: the mission failed, brief: mission.step of the step that failed (mission span)}
+      - {name: mission.cancelled, type: boolean, brief: The orchestrator stopped this step because an earlier one failed}
+  - id: handoff
+    brief: An object passing from one robot's step to another's (on the receiving step and its handoff.wait span).
+    attributes:
+      - {name: handoff.from_robot, type: string, brief: Robot that handed the object over, examples: [amr-0183]}
+      - {name: handoff.from_step, type: string, brief: The giving step's mission.step, examples: [fetch]}
+      - {name: handoff.object, type: string, brief: What changed hands, examples: [tote, pallet, part, bin]}
+  - id: link
+    brief: Attributes of a span link (OTLP Span.Link, OPAL JSON links[]).
+    attributes:
+      - {name: opal.link.type, type: enum, values: [handoff, follows], brief: "Why a span links to another: handoff (it took over an object from the linked span), follows (it ran because the linked one ended)"}
+  - id: whole_body
+    brief: Humanoids and other legged machines.
+    attributes:
+      - {name: balance.margin_min_m, type: double, unit: m, brief: Smallest stability margin during the span (distance from the centre of pressure to the edge of the support polygon)}
+      - {name: balance.recoveries, type: int, brief: Recovery steps the whole-body controller took during the span}
+      - {name: reach_m, type: double, unit: m, brief: Horizontal reach to the grasp point from the robot's base}
+  - id: industrial
+    brief: "A line's PLCs and robot controllers (README 2.6): where a tag, a cycle or a weld happened."
+    attributes:
+      - {name: line, type: string, brief: The production line, examples: [line2]}
+      - {name: station, type: string, brief: "The station on the line (line-station)", examples: [line2-st040]}
+      - {name: part.id, type: string, brief: The part a station cycle worked on (high cardinality; not a tag), examples: [BIW-21043]}
+      - {name: fault.code, type: int, brief: The PLC's fault code, examples: [214]}
+      - {name: fault.text, type: string, brief: What the fault code means, examples: [Tip dress not completed]}
+      - {name: change, type: string, brief: "On an event: the process change it records, for root cause analysis to line changes up with", examples: [tip_dress_skipped, pallet_wrap]}
+  - id: welding
+    brief: Resistance spot welding (station.cycle and weld.spot spans).
+    attributes:
+      - {name: weld.result, type: enum, values: [ok, cold, expulsion, stuck], brief: The weld controller's verdict}
+      - {name: weld.current_ka, type: double, unit: kA, brief: Secondary weld current}
+      - {name: weld.force_kn, type: double, unit: kN, brief: Electrode force}
+      - {name: weld.time_ms, type: double, unit: ms, brief: Weld time}
+      - {name: weld.tip_wear, type: int, brief: Welds since the electrode tips were last dressed}
+      - {name: weld.spot, type: string, brief: The spot on the part}
+      - {name: weld.count, type: int, brief: Welds in a station cycle}
+      - {name: weld.current_min_ka, type: double, unit: kA, brief: Lowest weld current in a station cycle}
+      - {name: weld.current_mean_ka, type: double, unit: kA, brief: Mean weld current in a station cycle}
+      - {name: weld.tip_wear_max, type: int, brief: Highest tip wear in a station cycle}

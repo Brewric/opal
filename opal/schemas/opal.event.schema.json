@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://brewric.com/opal/0.1/opal.event.schema.json",
+  "title": "opal.Event",
+  "description": "A point-in-time event: intervention, deploy, site change, alert (OPAL v0.1). Published on /opal/events.",
+  "type": "object",
+  "required": ["name", "t_ns"],
+  "properties": {
+    "name": {"type": "string", "examples": ["intervention.remote_operator", "deploy.rollout", "site.change"]},
+    "t_ns": {"type": "integer", "description": "Unix epoch nanoseconds"},
+    "severity": {"enum": ["debug", "info", "warn", "error", "critical"]},
+    "message": {"type": "string"},
+    "attributes": {"type": "object", "additionalProperties": {"type": ["string", "number", "boolean"]}},
+    "resource": {"$ref": "opal.resource.schema.json", "description": "Only when sent outside a recording (e.g. POST /v1/opal/events)"}
+  }
+}

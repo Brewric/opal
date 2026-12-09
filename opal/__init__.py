@@ -16,7 +16,7 @@ The ``opal`` command does the rest without code: ``opal import-lerobot DATASET``
 ``opal watch-lerobot DATASET``, ``opal upload FILE.mcap``, ``opal forward --file RUN.mcap``.
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 OPAL_VERSION = "0.1"
 
 from .client import BrewricError, Client, RestartSession  # noqa: E402

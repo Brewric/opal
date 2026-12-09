@@ -3,7 +3,8 @@
 v3.0: every episode in one data file and one mp4 per camera, located by the episodes table
 (`dataset_from_index`, `videos/<key>/from_timestamp`). v2.1: a parquet and an mp4 per episode,
 `meta/episodes.jsonl` and `meta/tasks.jsonl`. The robot is two 7-joint arms with grippers and a
-lift (17 values), so the importer has to split it by arm.
+lift (17 values), so the importer has to split it by arm. v3.0 also has a 16-bit depth camera
+(millimetres, ffv1), like an RGB-D head.
 """
 
 from __future__ import annotations
@@ -71,6 +72,22 @@ def _video(path: str, frames: int, fps: int, h: int, w: int, codec: str, seed: i
             c.mux(p)
 
 
+def _depth_video(path: str, frames: int, fps: int, h: int, w: int) -> None:
+    """Millimetres in a 16-bit grayscale video: a ramp from 0.4 m to 2 m, a hole of no reading."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with av.open(path, "w") as c:
+        s = c.add_stream("ffv1", rate=fps)
+        s.width, s.height, s.pix_fmt = w, h, "gray16le"
+        ramp = np.linspace(400, 2000, w, dtype=np.uint16)[None, :].repeat(h, axis=0)
+        for i in range(frames):
+            d = ramp.copy()
+            d[: h // 4, : w // 4] = 0
+            for p in s.encode(av.VideoFrame.from_ndarray(d, format="gray16le")):
+                c.mux(p)
+        for p in s.encode():
+            c.mux(p)
+
+
 def make_v3(root: str, lengths=(40, 25, 30), fps: int = 30, cameras=("head", "wrist_left"), h: int = 96, w: int = 128, codec: str = "libsvtav1") -> str:
     os.makedirs(os.path.join(root, "meta", "episodes", "chunk-000"), exist_ok=True)
     os.makedirs(os.path.join(root, "data", "chunk-000"), exist_ok=True)
@@ -91,7 +108,7 @@ def make_v3(root: str, lengths=(40, 25, 30), fps: int = 30, cameras=("head", "wr
             cols.setdefault(k, []).extend(v)
         row = {"episode_index": e, "tasks": [TASKS[e % len(TASKS)]], "length": n, "data/chunk_index": 0, "data/file_index": 0,
                "dataset_from_index": first, "dataset_to_index": first + n, "meta/episodes/chunk_index": 0, "meta/episodes/file_index": 0}
-        for c in cameras:
+        for c in (*cameras, "head_depth"):
             row.update({f"videos/observation.images.{c}/chunk_index": 0, f"videos/observation.images.{c}/file_index": 0,
                         f"videos/observation.images.{c}/from_timestamp": t_video, f"videos/observation.images.{c}/to_timestamp": t_video + n / fps})
         eps.append(row)
@@ -101,6 +118,7 @@ def make_v3(root: str, lengths=(40, 25, 30), fps: int = 30, cameras=("head", "wr
     pq.write_table(pa.Table.from_pylist(eps), os.path.join(root, "meta", "episodes", "chunk-000", "file-000.parquet"))
     for i, c in enumerate(cameras):
         _video(os.path.join(root, "videos", f"observation.images.{c}", "chunk-000", "file-000.mp4"), sum(lengths), fps, h, w, codec, i)
+    _depth_video(os.path.join(root, "videos", "observation.images.head_depth", "chunk-000", "file-000.mp4"), sum(lengths), fps, h, w)
     return root
 
 

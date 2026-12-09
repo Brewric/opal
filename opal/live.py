@@ -8,12 +8,16 @@
         live.joints("left_arm", LEFT_NAMES, s.left.q, s.left.dq, s.left.tau)
         live.joints("right_arm", RIGHT_NAMES, s.right.q, s.right.dq, s.right.tau)
         live.values("motors", {"j1_temp_c": 41.2, "j1_current_a": 1.3})
-        live.image("head", jpeg_bytes)                                   # or an HxWx3 uint8 array
+        live.image("head", rgb)                                          # HxWx3 uint8 array or JPEG bytes
+        live.depth("head", depth)                                        # HxW uint16 mm or float metres
         live.battery(voltage=48.1, percentage=0.82)
     with live.span("task.pick", **{"policy.version": "act-v3", "object": "cup"}) as pick:
         ...
         pick.fail("grasp.slip", intervention="teleop")
     live.close()
+
+Call ``image`` and ``depth`` every control tick if that's simplest: each camera keeps at most
+``camera_fps`` frames a second (10), and frames are encoded on the sending thread, not yours.
 
 A background thread sends what was recorded every ``interval`` seconds as one MCAP fragment to
 ``/v1/mcap/stream``. Every call returns at once and never raises because of the network: while
@@ -26,9 +30,11 @@ from __future__ import annotations
 import io
 import secrets
 import socket
+import struct
 import sys
 import threading
 import time
+import zlib
 from contextlib import contextmanager
 from typing import Any, Iterator, Sequence
 
@@ -119,6 +125,7 @@ class Live:
         max_buffer_mb: float = 64.0,
         jpeg_quality: int = 80,
         max_image_width: int | None = 640,
+        camera_fps: float | None = 10.0,
         client: Client | None = None,
         quiet: bool = False,
     ):
@@ -135,6 +142,8 @@ class Live:
         self.interval = interval
         self.jpeg_quality = jpeg_quality
         self.max_image_width = max_image_width
+        self.camera_fps = camera_fps
+        self._last_frame: dict[str, int] = {}
         self.quiet = quiet
         self._max_bytes = int(max_buffer_mb * 1e6)
         self._run = run or time.strftime("run-%Y%m%d-%H%M%S", time.gmtime())
@@ -172,9 +181,21 @@ class Live:
         self._new_session()
 
     # -- recording --------------------------------------------------------------------
-    def _put(self, topic: str, kind: str, typ: str, data: bytes, t_ns: int | None) -> None:
+    def _put(self, topic: str, kind: str, typ: str, data: Any, t_ns: int | None) -> None:
+        """Queue a message; ``data`` is its bytes, or a function that encodes them when sent."""
         with self._lock:
             self._queue.append((topic, kind, typ, data, t_ns or _now_ns()))
+
+    def _due(self, topic: str, t: int) -> bool:
+        """Whether a camera frame at ``t`` is wanted: at most ``camera_fps`` per topic."""
+        if not self.camera_fps:
+            return True
+        with self._lock:
+            last = self._last_frame.get(topic)
+            if last is not None and 0 <= t - last < 0.98e9 / self.camera_fps:
+                return False
+            self._last_frame[topic] = t
+        return True
 
     @staticmethod
     def _topic(name: str, suffix: str) -> str:
@@ -192,13 +213,37 @@ class Live:
     def image(self, camera: str, image: Any, fmt: str | None = None, t_ns: int | None = None) -> None:
         """A camera frame on ``/<camera>/image/compressed``: JPEG or PNG bytes, or an HxWx3 uint8
         RGB array (needs Pillow; it is scaled to ``max_image_width`` and JPEG-encoded)."""
+        t = t_ns or _now_ns()
+        topic = self._topic(camera, "image/compressed")
+        if not self._due(topic, t):
+            return
+        typ = "sensor_msgs/msg/CompressedImage"
         if isinstance(image, (bytes, bytearray, memoryview)):
             data = bytes(image)
             fmt = fmt or ("png" if data[:4] == b"\x89PNG" else "jpeg")
-        else:
-            data, fmt = encode_jpeg(image, self.jpeg_quality, self.max_image_width), "jpeg"
+            self._put(topic, "cdr", typ, cdr.compressed_image(t, fmt, data, camera), t)
+            return
+        img, q, w = _snapshot(image), self.jpeg_quality, self.max_image_width
+        self._put(topic, "cdr", typ, lambda: cdr.compressed_image(t, "jpeg", encode_jpeg(img, q, w), camera), t)
+
+    def depth(self, camera: str, depth: Any, t_ns: int | None = None, scale: float | None = None) -> None:
+        """A depth frame on ``/<camera>/depth/compressed`` (a 16-bit PNG, drawn in colour in
+        Brewric): an HxW array in millimetres (integers, the ROS ``16UC1`` convention) or metres
+        (floats), or 16-bit PNG bytes. ``scale`` is metres per unit for other sensors (a
+        RealSense's ``depth_scale``). Needs numpy. Arrays also send ``/<camera>/depth/stats``:
+        ``valid_frac`` (pixels with a reading), ``near_m`` and ``median_m``."""
         t = t_ns or _now_ns()
-        self._put(self._topic(camera, "image/compressed"), "cdr", "sensor_msgs/msg/CompressedImage", cdr.compressed_image(t, fmt, data, camera), t)
+        topic = self._topic(camera, "depth/compressed")
+        if not self._due(topic, t):
+            return
+        typ, fmt, frame = "sensor_msgs/msg/CompressedImage", "16UC1; png compressed", camera.strip("/")
+        if isinstance(depth, (bytes, bytearray, memoryview)):
+            self._put(topic, "cdr", typ, cdr.compressed_image(t, fmt, bytes(depth), frame), t)
+            return
+        mm = depth_mm(depth, scale, self.max_image_width)
+        stats = topic[: -len("/compressed")] + "/stats" if topic.endswith("/compressed") else topic + "/stats"
+        self.values(stats, depth_stats(mm), t)
+        self._put(topic, "cdr", typ, lambda: cdr.compressed_image(t, fmt, encode_png16(mm), frame), t)
 
     def battery(self, t_ns: int | None = None, topic: str = "/battery_state", **fields: Any) -> None:
         """sensor_msgs/BatteryState: voltage, current, percentage (0..1), temperature, charge,
@@ -265,6 +310,7 @@ class Live:
     def _flush(self) -> bool:
         with self._lock:
             batch, self._queue = self._queue, []
+        batch = [m for m in map(self._ready, batch) if m]
         if batch:
             self._encode(batch)
         if not self._unsent:
@@ -295,6 +341,16 @@ class Live:
             self.last_error = None
             return True
         return self._keep()
+
+    def _ready(self, m: tuple) -> tuple | None:
+        """The message with its bytes: frames are encoded here, on the sending thread."""
+        if not callable(m[3]):
+            return m
+        try:
+            return (*m[:3], m[3](), m[4])
+        except Exception as e:  # a bad frame is dropped, not the stream
+            self._warn(f"{m[0]}: couldn't encode a frame ({e!r}); dropped it")
+            return None
 
     def _keep(self) -> bool:
         if len(self._unsent) > self._max_bytes:
@@ -332,6 +388,68 @@ class Live:
 
     def __exit__(self, *exc: Any) -> None:
         self.close()
+
+
+def _snapshot(image: Any) -> Any:
+    """A copy of a frame the caller may overwrite before it is encoded (numpy and PIL alike)."""
+    copy = getattr(image, "copy", None)
+    return copy() if callable(copy) else image
+
+
+def _numpy() -> Any:
+    try:
+        import numpy
+    except ImportError as e:  # pragma: no cover
+        raise ImportError("depth arrays need numpy: pip install numpy (or send 16-bit PNG bytes)") from e
+    return numpy
+
+
+def depth_mm(depth: Any, scale: float | None = None, max_width: int | None = None) -> Any:
+    """An HxW uint16 array in millimetres (0 = no reading) from millimetres, metres (floats) or
+    ``scale`` metres per unit, cut to ``max_width`` by taking every n-th pixel (never blending)."""
+    np = _numpy()
+    a = np.asarray(depth)
+    if a.ndim == 3 and a.shape[2] == 1:
+        a = a[:, :, 0]
+    if a.ndim != 2:
+        raise ValueError(f"depth must be an HxW array, not {a.shape}")
+    if max_width and a.shape[1] > max_width:
+        step = -(-a.shape[1] // max_width)
+        a = a[::step, ::step]
+    if scale is not None or a.dtype.kind == "f":
+        a = a.astype(np.float64) * (1000.0 * (scale if scale is not None else 1.0))
+        a = np.nan_to_num(a, nan=0.0, posinf=0.0, neginf=0.0)
+        a = np.rint(a)
+    return np.ascontiguousarray(np.clip(a, 0, 65535).astype(np.uint16))
+
+
+def depth_stats(mm: Any) -> dict[str, float]:
+    """The share of pixels with a reading, and the nearest and median one in metres."""
+    np = _numpy()
+    s = mm[::4, ::4]
+    valid = s[s > 0]
+    out = {"valid_frac": round(valid.size / max(s.size, 1), 4)}
+    if valid.size:
+        out["near_m"] = round(float(valid.min()) / 1000, 3)
+        out["median_m"] = round(float(np.median(valid)) / 1000, 3)
+    return out
+
+
+def encode_png16(mm: Any) -> bytes:
+    """A 16-bit grayscale PNG of an HxW uint16 array (the Sub filter, zlib), with numpy only."""
+    np = _numpy()
+    h, w = mm.shape
+    raw = np.ascontiguousarray(mm, dtype=">u2").view(np.uint8).reshape(h, w * 2)
+    rows = np.empty((h, w * 2 + 1), np.uint8)
+    rows[:, 0] = 1  # Sub: each byte minus the one a pixel (2 bytes) before it
+    rows[:, 1:] = raw
+    rows[:, 3:] -= raw[:, :-2]
+
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 16, 0, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows.tobytes(), 6)) + chunk(b"IEND", b""))
 
 
 def encode_jpeg(image: Any, quality: int = 80, max_width: int | None = None) -> bytes:

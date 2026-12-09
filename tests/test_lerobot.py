@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import struct
 import sys
 from collections import Counter
 
+import numpy as np
 import pytest
+from PIL import Image
 
 sys.path.insert(0, os.path.dirname(__file__))
 from make_dataset import NAMES, make_v3, make_v21  # noqa: E402
@@ -81,7 +84,13 @@ def test_v3_episodes_become_recordings(v3, tmp_path):
     assert topics["/observation/state/left"] == topics["/observation/state/right"] == topics["/observation/state/body"] == 40
     assert topics["/action/left"] == 40
     assert topics["/observation/effort"] == 40
-    assert "/head_depth/image/compressed" not in topics, "depth maps are skipped"
+    # the depth camera: millimetres as a 16-bit PNG, at the colour cameras' rate
+    assert "/head_depth/image/compressed" not in topics
+    assert topics["/head/depth/compressed"] == topics["/head/image/compressed"]
+    depth = next(d for t, _, _, d in msgs if t == "/head/depth/compressed")
+    assert b"16UC1; png" in depth[:100]
+    mm = np.array(Image.open(io.BytesIO(depth[depth.index(b"\x89PNG"):])))
+    assert mm.dtype == np.uint16 and mm[0, 0] == 0 and abs(int(mm[-1, -1]) - 2000) <= 2 and abs(int(mm[-1, 0]) - 400) <= 2
     # 40 frames at 30 fps, kept at 10 fps
     assert 13 <= topics["/head/image/compressed"] <= 15 and topics["/wrist_left/image/compressed"] == topics["/head/image/compressed"]
 

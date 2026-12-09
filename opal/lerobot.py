@@ -10,8 +10,9 @@ Reads codebase_version v2.x and v3.0 straight from disk (no ``lerobot`` install)
   ``/action`` (an arm per topic when there are more than 16 joints and the names say left/right);
 * other numeric features → a JSON topic per feature, one column per name;
 * cameras (``video`` and ``image`` features) → sensor_msgs/CompressedImage on
-  ``/<camera>/image/compressed``, JPEG, at ``--camera-fps`` (10) and ``--max-width`` (640); depth
-  maps are skipped;
+  ``/<camera>/image/compressed``, JPEG, at ``--camera-fps`` (10) and ``--max-width`` (640);
+* depth maps (``is_depth_map``) → ``/<camera>/depth/compressed``: 16-bit frames as a 16-bit PNG
+  in millimetres, which Brewric draws in colour, anything else as recorded;
 * the episode → an OPAL span (``episode`` by default) carrying the task, the dataset, the episode
   index and, when known, its outcome: ``--outcomes outcomes.csv`` (``episode_index,status,
   failure_class[,intervention,...]``), ``--failed 3,7``, or a ``next.success`` column.
@@ -44,7 +45,7 @@ from mcap.writer import CompressionType, Writer
 from . import cdr
 from .channels import Channels, dumps
 from .client import Client
-from .live import encode_jpeg
+from .live import depth_mm, encode_jpeg, encode_png16
 
 JOINT_LIMIT = 16
 JOINT_FEATURES = {"observation.state": "/observation/state", "action": "/action"}
@@ -97,6 +98,8 @@ class Dataset:
         self.name = name or os.path.basename(self.root.rstrip("/"))
         self.video_keys = [k for k, f in self.features.items() if f.get("dtype") == "video" and not is_depth(f)]
         self.image_keys = [k for k, f in self.features.items() if f.get("dtype") == "image" and not is_depth(f)]
+        self.depth_video_keys = [k for k, f in self.features.items() if f.get("dtype") == "video" and is_depth(f)]
+        self.depth_image_keys = [k for k, f in self.features.items() if f.get("dtype") == "image" and is_depth(f)]
         self._pq = _need("pyarrow.parquet")
         self._cache: tuple[str, Any] | None = None
 
@@ -125,7 +128,7 @@ class Dataset:
                 for row in self._pq.read_table(f).to_pylist():
                     data = self._path(self.data_path, chunk_index=row.get("data/chunk_index", 0), file_index=row.get("data/file_index", 0))
                     videos = {}
-                    for k in self.video_keys:
+                    for k in self.video_keys + self.depth_video_keys:
                         ci, fi = row.get(f"videos/{k}/chunk_index"), row.get(f"videos/{k}/file_index")
                         if ci is not None and fi is not None:
                             videos[k] = (self._path(self.video_path, video_key=k, chunk_index=ci, file_index=fi), float(row.get(f"videos/{k}/from_timestamp") or 0.0))
@@ -140,7 +143,7 @@ class Dataset:
                 i = int(row["episode_index"])
                 chunk = i // self.chunks_size
                 data = self._path(self.data_path, episode_chunk=chunk, episode_index=i, chunk_index=chunk, file_index=i)
-                videos = {k: (self._path(self.video_path, episode_chunk=chunk, episode_index=i, video_key=k, chunk_index=chunk, file_index=i), 0.0) for k in self.video_keys}
+                videos = {k: (self._path(self.video_path, episode_chunk=chunk, episode_index=i, video_key=k, chunk_index=chunk, file_index=i), 0.0) for k in self.video_keys + self.depth_video_keys}
                 eps.append(Episode(i, int(row.get("length") or 0), list(row.get("tasks") or []), data, None, None, videos))
         eps.sort(key=lambda e: e.index)
         return eps
@@ -210,8 +213,30 @@ def camera_name(key: str) -> str:
     return slug(key.removeprefix("observation.images.").removeprefix("observation.image").strip(".") or "camera").replace(".", "_")
 
 
+def depth_camera(key: str) -> str:
+    """``observation.images.head_depth`` → ``head``."""
+    return re.sub(r"(^|_)depth(_map)?$", "", camera_name(key)) or "camera"
+
+
 def video_frames(path: str, offset: float, duration: float, fps: float, max_width: int | None, quality: int) -> Iterator[tuple[float, bytes]]:
     """(seconds into the episode, JPEG) at about ``fps``, from a (possibly multi-episode) mp4."""
+    for t, frame in _decoded(path, offset, duration, fps):
+        yield t, encode_jpeg(frame.to_image(), quality, max_width)
+
+
+def depth_frames(path: str, offset: float, duration: float, fps: float, max_width: int | None, quality: int) -> Iterator[tuple[float, str, bytes]]:
+    """(seconds into the episode, format, image) from a depth video: 16-bit frames as a 16-bit
+    PNG in millimetres, 8-bit ones (already a picture) as JPEG."""
+    for t, frame in _decoded(path, offset, duration, fps):
+        name = frame.format.name
+        if name.startswith("gray") and name != "gray":
+            yield t, "16UC1; png compressed", encode_png16(depth_mm(frame.to_ndarray(), None, max_width))
+        else:
+            yield t, "jpeg", encode_jpeg(frame.to_image(), quality, max_width)
+
+
+def _decoded(path: str, offset: float, duration: float, fps: float) -> Iterator[tuple[float, Any]]:
+    """(seconds into the episode, frame) at about ``fps``, from a (possibly multi-episode) mp4."""
     av = _need("av")
     with av.open(path) as c:
         s = c.streams.video[0]
@@ -229,7 +254,7 @@ def video_frames(path: str, offset: float, duration: float, fps: float, max_widt
             if t > duration + 1e-3:
                 break
             if t + 1e-6 >= due:
-                yield max(t, 0.0), encode_jpeg(frame.to_image(), quality, max_width)
+                yield max(t, 0.0), frame
                 while due <= t + 1e-6:
                     due += step
 
@@ -322,10 +347,12 @@ def episode_mcap(ds: Dataset, ep: Episode, tasks: dict[int, str], start_ns: int,
     # cameras
     if o.video:
         step = 1.0 / o.camera_fps
-        for key in ds.image_keys:
+        for key in ds.image_keys + ds.depth_image_keys:
             if key not in cols:
                 continue
-            cid, due = ch.ros(f"/{camera_name(key)}/image/compressed", "sensor_msgs/msg/CompressedImage"), 0.0
+            depth = key in ds.depth_image_keys
+            cam = depth_camera(key) if depth else camera_name(key)
+            cid, due = ch.ros(f"/{cam}/{'depth' if depth else 'image'}/compressed", "sensor_msgs/msg/CompressedImage"), 0.0
             for t, img in zip(ts, cols[key]):
                 if t - t0 + 1e-6 < due:
                     continue
@@ -333,10 +360,19 @@ def episode_mcap(ds: Dataset, ep: Episode, tasks: dict[int, str], start_ns: int,
                 raw = img.get("bytes") if isinstance(img, dict) else img
                 if raw:
                     fmt = "png" if raw[:4] == b"\x89PNG" else "jpeg"
-                    put(cid, at(t), cdr.compressed_image(at(t), fmt, raw, camera_name(key)))
+                    if depth and fmt == "png" and raw[24:26] == b"\x10\x00":  # 16-bit grayscale
+                        fmt = "16UC1; png compressed"
+                    put(cid, at(t), cdr.compressed_image(at(t), fmt, raw, cam))
                     stats["images"] += 1
         for key, (path, offset) in ep.videos.items():
             if not os.path.exists(path):
+                continue
+            if key in ds.depth_video_keys:
+                cam = depth_camera(key)
+                cid = ch.ros(f"/{cam}/depth/compressed", "sensor_msgs/msg/CompressedImage")
+                for t, fmt, img in depth_frames(path, offset + t0, duration, o.camera_fps, o.max_width, o.jpeg_quality):
+                    put(cid, at(t0 + t), cdr.compressed_image(at(t0 + t), fmt, img, cam))
+                    stats["images"] += 1
                 continue
             cid = ch.ros(f"/{camera_name(key)}/image/compressed", "sensor_msgs/msg/CompressedImage")
             for t, jpeg in video_frames(path, offset + t0, duration, o.camera_fps, o.max_width, o.jpeg_quality):
